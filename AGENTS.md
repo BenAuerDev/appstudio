@@ -1328,9 +1328,45 @@ install. Sparkle would also catch it, but later and less clearly.
   reload reveals the page. Once per load — a reload a hot restart asked for
   never recovers, or a page that never starts would restart forever — and
   when no restart is possible the page is revealed as before. A Full Restart
-  costs minutes and is not the fallback. The root cause of the stall was not
-  found; a second `main()` and a reload mid-load were both tested and ruled
-  out.
+  costs minutes and is not the fallback. **This is a net, not the fix for
+  that blank page**: the page seen after creating a project was the
+  one-pixel browser in the next note, where `main()` *had* run, so it never
+  came this way. A second `main()` and a reload mid-load were both tested in
+  Chrome, and neither blanks the app.
+- **The browser is created at the size and scale it is shown at.** This was
+  the blank preview under a toolbar reading "Running", cured by Hot Restart.
+  A CEF browser starts at 1x1 and scale 1 and used to be sized by the first
+  `setSize` once its surface was mounted. Two things made that fail:
+  - **`WasResized()` does not deliver a scale change to a page that is
+    already rendering.** The page takes the new scale and keeps its old size
+    until its next navigation — which is why a hot restart's reload cured it.
+    Every Retina Mac goes from scale 1 to 2 on that first `setSize`, so it
+    was a race with the renderer coming up: usually won, since the surface
+    mounts ~100 ms after the browser is created.
+  - **On a project switch it was always lost.** `_ensureWebView` clears the
+    profile and reloads before it returns, and the surface is only built
+    once `_initializing` is false — about four seconds after creation, with
+    the app already started in one pixel. Measured in the page:
+    `innerWidth` 1, `devicePixelRatio` 2, `flutter-view` 1x1.
+  The fix is in both halves. `WebViewController.initialize` takes
+  `initialSize` and `devicePixelRatio` and the fork creates the browser with
+  them (`createBrowser`; `GetViewRect`/`GetScreenInfo` answer from them while
+  `CreateBrowserSync` is still running). `PreviewPane` passes the phone
+  viewport, or on desktop the room under its header
+  (`previewInitialSurfaceSize`). And `changeSize` calls
+  `NotifyScreenInfoChanged()` before `WasResized()` whenever the scale moves,
+  so a later change — the window dragged to a display with another scale —
+  is not stranded the same way. That second half alone was seen to fix the
+  switch; with both, the page is at its final size from its first frame.
+  Verified live with two projects, in phone and desktop modes and across a
+  Full Restart.
+  `test/preview/preview_initial_surface_test.dart` pins the size and the
+  `create` call.
+- **It was never the Flutter tool, DWDS or the runner.** With `flutter run
+  -d web-server` and with a real runner, the page was reloaded at every
+  point of the first connection, hot-restarted mid-load, and had `main()`
+  called early by the bootstrap script: the app came up every time in
+  Chrome. Look at CEF first when a page is blank.
 - **Process changes that land while the webview initializes are caught up
   afterwards** (`_ensureWebView`'s `finally`). They used to be dropped until
   the runner next notified. Not after a failed init, which would retry at once
@@ -1338,7 +1374,7 @@ install. Sparkle would also catch it, but later and less clearly.
 - **The runner is not racing us.** The runner's `hotRestart` awaits the full compile, the server reboot, the Flutter apps' hot restart and its own browser refresh before it answers — so by the time `ServerpodProcessController` bumps the token, the web server is already serving the new output. If the preview still shows old code, it is a cache and not timing.
 - The header's reload button is **gone on purpose.** Hot Restart now force-reloads the preview itself, so the button's only remaining job was papering over a reload that had not happened — and the honest fix for that is the token, not a second control that does the same thing by hand.
 - **Backdrop:** CEF composites with alpha, so an opaque `ColoredBox` (`previewBackdropColor`) sits under the surface, following the *previewed* app's brightness, not the shell's.
-- **CEF sizing:** `PreviewSurfaceSync` + `burstSyncPreviewSurface` keep the webview sized on panel/mode changes. Defer layout reads to post-frame callbacks; avoid `MediaQuery` in `initState`.
+- **CEF sizing:** `PreviewSurfaceSync` + `burstSyncPreviewSurface` keep the webview sized on panel/mode changes — they follow the size, they do not set the first one (see above). Defer layout reads to post-frame callbacks; avoid `MediaQuery` in `initState`.
 - **webview_cef:** path dependency `packages/webview_cef` (fork of 0.5.1). Includes CEF resize surface sync and skips embedding `Helper (Alerts)`. CEF itself is fetched by `pod install` into `macos/third/cef/` (gitignored).
 - **`root_cache_path` is set, and it has to be.** Left unset, CEF falls back to
   `~/Library/Application Support/CEF/User Data` — *one* directory for every CEF
@@ -2030,6 +2066,16 @@ widget tests.** Tests stay the gate; this is how you look at the result.
 8. After editing code: `hot_reload`, or `hot_restart` for changes to `main()`,
    globals or consts. Then `get_runtime_errors` again.
 9. Stop the `flutter run` when done (`q`, or kill it). Do not leave it running.
+
+**Beside an installed App Studio that is running**, a second copy cannot
+share its CEF profile — the profile holds a process singleton lock. Launch
+with `CFFIXED_USER_HOME=<scratch dir> make start_driver`: the debug build's
+CEF profile then lives under the scratch directory. Preferences do *not*
+move with it (NSUserDefaults is still the user's), so a project opened this
+way lands in their Open Recent; put the list back afterwards with `defaults
+write dev.serverpod.appstudio flutter.recent_projects -array …`. Check
+`$TMPDIR/appstudio-runner.json` first: if it exists, `main()` will stop the
+runner it names.
 
 **In Widgetbook, reach a use case through the Search field**, not by
 scrolling the tree: the tree is a lazy list, so an item below the fold does

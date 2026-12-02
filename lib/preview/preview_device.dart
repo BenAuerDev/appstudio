@@ -37,6 +37,30 @@ Size previewPhoneViewport(PreviewOrientation orientation) {
   };
 }
 
+/// What a desktop preview is created at when the pane has not been laid out
+/// yet. The real size follows as soon as it has.
+const previewDesktopFallbackViewport = Size(1280, 800);
+
+/// The size the preview's browser is created at, before its surface has been
+/// laid out and can report one.
+///
+/// A phone preview is always its viewport. A desktop one fills the pane, so
+/// it takes [available] — the room the pane has for it — when that is known
+/// and not degenerate.
+///
+/// It has to be a real size: the browser otherwise starts at 1x1, and the
+/// page loads and lays itself out in that single pixel until the surface is
+/// mounted — which can be after the app has already started.
+Size previewInitialSurfaceSize(PreviewViewMode mode, {Size? available}) {
+  if (mode.displayMode == PreviewDisplayMode.phone) {
+    return previewPhoneViewport(mode.orientation);
+  }
+  if (available != null && available.width >= 1 && available.height >= 1) {
+    return available;
+  }
+  return previewDesktopFallbackViewport;
+}
+
 /// Outer frame size: the viewport plus the bezel and the hardware overhang on
 /// every side. The overhang is symmetric so the frame's box is the same in
 /// both orientations; only the buttons on it turn with the device.
