@@ -153,7 +153,11 @@ public:
     void CloseAllBrowsers(bool force_close);
 
     void closeBrowser(int browserId);
-    void createBrowser(std::string url, std::function<void(int)> callback);
+    // |dpi|, |width| and |height| are what the browser starts at, in the same
+    // units changeSize() takes. A browser created without them starts at 1x1
+    // and scale 1 until the first changeSize().
+    void createBrowser(std::string url, std::function<void(int)> callback,
+                       float dpi = 1.0f, int width = 1, int height = 1);
 
     // Drives one external BeginFrame for every live browser (GPU path only).
     // Marshals to the CEF UI thread; safe to call from any thread.
@@ -210,6 +214,13 @@ public:
 private:
     // List of existing browser windows. Only accessed on the CEF UI thread.
     std::unordered_map<int, browser_info> browser_map_;
+
+    // What the browser being created starts at. CEF asks for the view rect and
+    // the screen info while CreateBrowserSync() is still running, before
+    // OnAfterCreated() has put the browser in |browser_map_|.
+    float initial_dpi_ = 1.0f;
+    int initial_width_ = 1;
+    int initial_height_ = 1;
 
     std::unordered_map<std::string, std::function<void(CefRefPtr<CefValue>)>> js_callbacks_;
 
