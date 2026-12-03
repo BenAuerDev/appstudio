@@ -205,6 +205,39 @@ migrations are commands on the same connection.
   rebuilds the shell, and a busy server logs many times a second; the log pane
   listens to `RunnerLog` for the rest. A test pins this.
 
+### A local database a crash left damaged
+
+The CLI's bundled Postgres keeps the project's database in
+`<server>/.serverpod/<mode>/pgdata`. It is created with `initdb --no-sync` and
+its `postgresql.conf` is rewritten unflushed on every start, so a computer
+that crashes or loses power soon after a project's first start can come back
+with those files at full length and filled with zeros. Postgres then refuses
+the configuration on every start (`syntax error … line 1, near token ""`) and
+the CLI never recreates the cluster. First seen on a Windows machine,
+2026-12-01; `specs/embedded_postgres_zeroed_conf_report.md` has the analysis
+and the report filed with Serverpod (serverpod/serverpod#6081; #5996 there is
+an earlier case).
+
+- **`findDamagedDatabases` (`runner/runner_postgres.dart`) runs after every
+  failure** (`_fail`), whatever failed: a data directory is damaged when one
+  of its text files (`PG_VERSION`, `postgresql.conf`, `pg_hba.conf`,
+  `pg_ident.conf`) holds a NUL byte. It reads the disk, not the log, so it does
+  not depend on the CLI's wording.
+- **The status then reads "Database error" and Reset Database replaces Try
+  Again** (`DatabaseRepairView`, `ui/server_status_bar.dart`): a retry would
+  fail the same way. `ResetDatabaseDialog` asks first — the data is lost.
+- **`resetDatabase()` deletes what `EmbeddedPostgres.reset()` deletes** — the
+  data directory, `run` beside it, and the pid, log, state and password files
+  — then starts the server, which runs `initdb` and applies the migrations.
+  The damage is looked for again at that moment, so an intact database is
+  never deleted. The next start or stop forgets the damage; a failure finds
+  it again.
+- Only the conventional location is covered. A `database.dataPath` pointing
+  elsewhere is not read.
+- `test/process/database_reset_test.dart` is the controller's side and is
+  **not** tagged `process`: every start in it fails before a runner exists, so
+  it opens no socket and runs on the Windows dev laptop.
+
 ### The preview URL comes from the runner
 
 - **No fixed port.** `flutter run -d web-server` picks a free one and the runner
@@ -367,6 +400,11 @@ toggle that used to lead the bar is Logs → Show/Hide Logs.
   is `retryStart`, like the icon. They hide while the restart is in flight.
   They fold to icon buttons (`FirstThatFits`) rather than claim more than
   `minStatusWidth`: the stopped messages are short, which is what leaves room.
+  The message is capped at what the icon form leaves and ellipsizes past it —
+  "Database error" is the longest, and overflowed by 8 px in the test font
+  before the cap.
+- **With a damaged local database, Try Again is Reset Database** — see *A
+  local database a crash left damaged*.
 
 - **It is the only place an operation in flight is shown.** The log's pinned
   footer of running operations was dropped once the status named them: the log

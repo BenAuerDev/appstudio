@@ -11,6 +11,7 @@ import 'package:appstudio/preview/preview_phase.dart';
 import 'package:appstudio/preview/preview_status_overlay.dart';
 import 'package:appstudio/preview/preview_theme.dart';
 import 'package:appstudio/preview/registration_code_toast.dart';
+import 'package:appstudio/process/database_repair_view.dart';
 import 'package:appstudio/process/full_restart_view.dart';
 import 'package:appstudio/session/external_editors_view.dart';
 import 'package:appstudio/theme/app_theme.dart';
@@ -39,6 +40,7 @@ class StudioWindowMock extends StatelessWidget {
     this.tools,
     this.editors,
     this.process,
+    this.database,
     this.registrationCode,
     this.viewMode = PreviewViewMode.phonePortrait,
     this.log,
@@ -53,6 +55,7 @@ class StudioWindowMock extends StatelessWidget {
   final ToolsView? tools;
   final ExternalEditorsView? editors;
   final FullRestartView? process;
+  final DatabaseRepairView? database;
   final String? registrationCode;
   final PreviewViewMode viewMode;
 
@@ -114,6 +117,7 @@ class StudioWindowMock extends StatelessWidget {
           status: FakeServerStatus(_status),
           tools: tools ?? FakeToolsView(inventory: completeInventory),
           process: process ?? FakeFullRestart(),
+          database: database ?? FakeDatabaseRepair(),
           actions: actions,
           editors:
               editors ??

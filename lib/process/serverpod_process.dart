@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../platform/host.dart';
 import '../preview/preview_phase.dart';
+import '../process/database_repair_view.dart';
 import '../process/full_restart_view.dart';
 import '../process/project_ready_view.dart';
 import '../process/registration_code.dart';
@@ -83,7 +84,11 @@ final _runnerPid = RegExp(r'\(pid (\d+)\)');
 /// to. [runnerWatchInterval] is how often App Studio looks for one then, and
 /// it attaches as it would on opening the project.
 class ServerpodProcessController extends ChangeNotifier
-    implements FullRestartView, ProjectReadyView, RunnerActionsView {
+    implements
+        DatabaseRepairView,
+        FullRestartView,
+        ProjectReadyView,
+        RunnerActionsView {
   ServerpodProcessController({
     required this.toolchains,
     required this.session,
@@ -134,6 +139,11 @@ class ServerpodProcessController extends ChangeNotifier
   Completer<void>? _stopDone;
   String? _error;
 
+  /// The local databases the last failure found damaged
+  /// ([findDamagedDatabases]), until the next start or stop.
+  List<String> _damagedDatabases = const [];
+  bool _resettingDatabase = false;
+
   String? _serverDir;
   RunnerLaunch? _launch;
   RunnerClient? _client;
@@ -172,6 +182,15 @@ class ServerpodProcessController extends ChangeNotifier
       case ProcessState.stopping:
         return const ServerStatus.busy('Stopping the server');
       case ProcessState.idle:
+        if (_resettingDatabase) {
+          return const ServerStatus.busy('Resetting the database');
+        }
+        if (databaseIsDamaged) {
+          return const ServerStatus.stopped(
+            'Database error',
+            detail: kDatabaseDamagedExplanation,
+          );
+        }
         return _error == null
             ? const ServerStatus.stopped('Stopped')
             : ServerStatus.stopped('Stopped', detail: _error);
@@ -351,6 +370,9 @@ class ServerpodProcessController extends ChangeNotifier
   bool get isStopped => state == ProcessState.idle;
 
   @override
+  bool get databaseIsDamaged => _damagedDatabases.isNotEmpty;
+
+  @override
   bool get canHotRestart =>
       _client != null && _stage == RunnerStage.running && !_stopping;
 
@@ -402,6 +424,7 @@ class ServerpodProcessController extends ChangeNotifier
     _stopWatching();
     _starting = true;
     _error = null;
+    _damagedDatabases = const [];
     _registrationCode = null;
     _launchRequested = false;
     _runnerLaunchesApps = false;
@@ -750,6 +773,52 @@ class ServerpodProcessController extends ChangeNotifier
     }
   }
 
+  /// Deletes the local database a crash left unable to start, then starts the
+  /// server, which creates it again and applies the project's migrations.
+  ///
+  /// Only ever what [findDamagedDatabases] reports, and only while the server
+  /// is stopped. The caller has asked the user: the data is lost.
+  @override
+  Future<void> resetDatabase() async {
+    final projectPath = session.projectPath;
+    final serverDir = _serverDir;
+    if (projectPath == null ||
+        serverDir == null ||
+        !databaseIsDamaged ||
+        isTransitioning) {
+      return;
+    }
+
+    _restarting = true;
+    _resettingDatabase = true;
+    _stopWatching();
+    notifyListeners();
+    try {
+      // None should be running on a database that cannot start, but the
+      // Windows runner has left one behind before, and its files must not be
+      // deleted under it.
+      if (currentHost.isWindows) {
+        await stopOrphanedPostgres(
+          serverDir,
+          isAlive: const ProcessKiller().isAlive,
+          settle: Duration.zero,
+        );
+      }
+      await resetDamagedDatabases(serverDir);
+      _resettingDatabase = false;
+      if (session.projectPath != projectPath) return;
+      await start();
+    } catch (e) {
+      _resettingDatabase = false;
+      _fail('The local database could not be reset. $e');
+      _watchForRunner();
+    } finally {
+      _resettingDatabase = false;
+      _restarting = false;
+      notifyListeners();
+    }
+  }
+
   /// Hard-reloads the CEF preview, ignoring its cache.
   ///
   /// One reload path, and it is always the hard one — a plain navigation
@@ -812,6 +881,7 @@ class ServerpodProcessController extends ChangeNotifier
     } finally {
       _resetRunner();
       _error = null;
+      _damagedDatabases = const [];
       _stopping = false;
       notifyListeners();
       done.complete();
@@ -911,6 +981,35 @@ class ServerpodProcessController extends ChangeNotifier
   void _fail(String message) {
     _error = message;
     log.addLocal(message, level: RunnerLogLevel.error);
+    notifyListeners();
+    unawaited(_lookForDatabaseDamage());
+  }
+
+  /// After a failure, checks whether the project's local database is beyond a
+  /// retry: the status then says so and offers a reset in place of Try Again,
+  /// which would only fail the same way.
+  ///
+  /// Whatever failed, not only a start that names the database: a database in
+  /// this state cannot start, so it is the next failure if it is not this one.
+  Future<void> _lookForDatabaseDamage() async {
+    final serverDir = _serverDir;
+    if (serverDir == null) return;
+    final epoch = _epoch;
+    final damaged = await findDamagedDatabases(serverDir);
+    if (damaged.isEmpty ||
+        epoch != _epoch ||
+        serverDir != _serverDir ||
+        _error == null ||
+        listEquals(damaged, _damagedDatabases)) {
+      return;
+    }
+    _damagedDatabases = damaged;
+    log.addLocal(
+      '$kDatabaseDamagedExplanation Resetting it deletes it and creates a '
+      'new, empty one.',
+      level: RunnerLogLevel.error,
+      error: damaged.join('\n'),
+    );
     notifyListeners();
   }
 

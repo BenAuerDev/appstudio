@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shad/shad.dart';
 
 import '../cloud/cloud_publish.dart';
+import '../process/database_repair_view.dart';
 import '../process/full_restart_view.dart';
 import '../runner/runner_actions_view.dart';
 import '../runner/server_status.dart';
@@ -30,6 +31,7 @@ class StudioToolbar extends StatelessWidget {
     required this.status,
     required this.tools,
     required this.process,
+    required this.database,
     required this.actions,
     required this.editors,
     required this.publisher,
@@ -41,6 +43,9 @@ class StudioToolbar extends StatelessWidget {
   final ServerStatusView status;
   final ToolsView tools;
   final FullRestartView process;
+
+  /// Offers a reset beside the status when the local database is damaged.
+  final DatabaseRepairView database;
   final RunnerActionsView actions;
   final ExternalEditorsView editors;
   final CloudPublisher publisher;
@@ -99,6 +104,7 @@ class StudioToolbar extends StatelessWidget {
                   child: ServerStatusBar(
                     status: status,
                     process: process,
+                    database: database,
                     onViewLogs: onViewLogs,
                   ),
                 ),
