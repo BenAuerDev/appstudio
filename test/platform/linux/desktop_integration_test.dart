@@ -1,3 +1,9 @@
+// The Linux rules run against real files in the host's temp folder, so the
+// paths must look like Linux paths: a drive letter splits `XDG_DATA_DIRS` at
+// its colon, and backslashes are escaped in `Exec`.
+@TestOn('!windows')
+library;
+
 import 'dart:io';
 
 import 'package:appstudio/platform/host_platform.dart';
