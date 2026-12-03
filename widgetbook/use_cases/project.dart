@@ -2,6 +2,7 @@ import 'package:appstudio/cloud/cloud_publish.dart';
 import 'package:appstudio/preview/preview_device.dart';
 import 'package:appstudio/preview/preview_phase.dart';
 import 'package:appstudio/preview/registration_code_toast.dart';
+import 'package:appstudio/process/database_repair_view.dart';
 import 'package:appstudio/toolchain/tool_status.dart';
 import 'package:appstudio/runner/runner_actions_view.dart';
 import 'package:appstudio/runner/server_status.dart';
@@ -13,6 +14,7 @@ import 'package:appstudio/ui/preview_header_bars.dart';
 import 'package:appstudio/ui/project_started_dialog.dart';
 import 'package:appstudio/ui/project_startup_dialog.dart';
 import 'package:appstudio/ui/publish_to_cloud_button.dart';
+import 'package:appstudio/ui/reset_database_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:widgetbook/widgetbook.dart';
 
@@ -68,6 +70,20 @@ final projectFolder = WidgetbookFolder(
               errorMessage: 'The project failed to build, so the server is '
                   'not running. The server log has the errors — it starts '
                   'again as soon as the project builds.',
+            ),
+          ),
+        ),
+        WidgetbookUseCase(
+          name: 'Database damaged',
+          builder: (_) => screen(
+            StudioWindowMock(
+              phase: PreviewPhase.failed,
+              status: const ServerStatus.stopped(
+                'Database error',
+                detail: kDatabaseDamagedExplanation,
+              ),
+              process: FakeFullRestart(isStopped: true),
+              database: FakeDatabaseRepair(databaseIsDamaged: true),
             ),
           ),
         ),
@@ -192,6 +208,18 @@ final projectFolder = WidgetbookFolder(
               kind: 'migration',
               message: refusedMigration.message,
             ),
+          ),
+        ),
+      ],
+    ),
+    WidgetbookComponent(
+      name: 'Reset the local database?',
+      useCases: [
+        WidgetbookUseCase(
+          name: 'Default',
+          builder: (_) => _overStudio(
+            const ResetDatabaseDialog(),
+            phase: PreviewPhase.failed,
           ),
         ),
       ],

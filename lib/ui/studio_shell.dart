@@ -163,6 +163,7 @@ class _StudioShellState extends State<StudioShell> {
                 tools: widget.toolchains,
                 onManageTools: _openManageTools,
                 process: widget.process,
+                database: widget.process,
                 actions: widget.process,
                 editors: widget.editors,
                 publisher: widget.cloud,

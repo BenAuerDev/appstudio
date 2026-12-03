@@ -16,6 +16,7 @@ void main() {
     double width, {
     ServerStatus status = const ServerStatus.running(),
     FakeFullRestart? process,
+    FakeDatabaseRepair? database,
     VoidCallback? onBack,
     VoidCallback? onViewLogs,
   }) async {
@@ -31,6 +32,7 @@ void main() {
             status: FakeServerStatus(status),
             tools: FakeToolsView(inventory: completeInventory),
             process: process ?? FakeFullRestart(),
+            database: database ?? FakeDatabaseRepair(),
             actions: FakeRunnerActions(),
             editors: FakeExternalEditors(
               editors: const [cursorEditor, claudeEditor],
@@ -116,5 +118,74 @@ void main() {
     expect(find.bySemanticsLabel('Try Again'), findsOneWidget);
     expect(find.bySemanticsLabel('View Logs'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('a damaged local database', () {
+    const damaged = ServerStatus.stopped('Database error', detail: 'why');
+
+    testWidgets('offers Reset Database in place of Try Again, and asks first',
+        (tester) async {
+      final process = FakeFullRestart(isStopped: true);
+      final database = FakeDatabaseRepair(databaseIsDamaged: true);
+      await pumpAt(
+        tester,
+        1800,
+        status: damaged,
+        process: process,
+        database: database,
+      );
+
+      expect(find.text('View Logs'), findsOneWidget);
+      expect(find.text('Try Again'), findsNothing);
+
+      await tester.tap(find.text('Reset Database'));
+      await tester.pumpAndSettle();
+      // Nothing is deleted until the user has read what it costs.
+      expect(find.text('Reset the local database?'), findsOneWidget);
+      expect(database.resets, 0);
+
+      await tester.tap(find.text('Reset Database').last);
+      await tester.pumpAndSettle();
+      expect(database.resets, 1);
+      expect(process.isTransitioning, isFalse);
+      // Mended, so the ordinary retry is back.
+      expect(find.text('Try Again'), findsOneWidget);
+    });
+
+    testWidgets('is left alone on a cancel', (tester) async {
+      final database = FakeDatabaseRepair(databaseIsDamaged: true);
+      await pumpAt(
+        tester,
+        1800,
+        status: damaged,
+        process: FakeFullRestart(isStopped: true),
+        database: database,
+      );
+
+      await tester.tap(find.text('Reset Database'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(database.resets, 0);
+      expect(database.databaseIsDamaged, isTrue);
+      expect(find.text('Reset Database'), findsOneWidget);
+    });
+
+    testWidgets('folds to an icon in the narrowest window, without overflow',
+        (tester) async {
+      await pumpAt(
+        tester,
+        670,
+        status: damaged,
+        process: FakeFullRestart(isStopped: true),
+        database: FakeDatabaseRepair(databaseIsDamaged: true),
+      );
+
+      expect(find.text('Reset Database'), findsNothing);
+      expect(find.bySemanticsLabel('Reset Database'), findsOneWidget);
+      expect(find.bySemanticsLabel('View Logs'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

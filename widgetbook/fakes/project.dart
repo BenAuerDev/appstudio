@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:appstudio/process/database_repair_view.dart';
 import 'package:appstudio/process/full_restart_view.dart';
 import 'package:appstudio/process/new_project_view.dart';
 import 'package:appstudio/process/project_creator.dart';
@@ -198,6 +199,24 @@ class FakeFullRestart extends ChangeNotifier implements FullRestartView {
     await Future<void>.delayed(const Duration(seconds: 2));
     isTransitioning = false;
     isStopped = false;
+    notifyListeners();
+  }
+}
+
+/// A local database that is damaged or not, and counts the resets it is asked
+/// for. A reset mends it.
+class FakeDatabaseRepair extends ChangeNotifier implements DatabaseRepairView {
+  FakeDatabaseRepair({this.databaseIsDamaged = false});
+
+  @override
+  bool databaseIsDamaged;
+
+  int resets = 0;
+
+  @override
+  Future<void> resetDatabase() async {
+    resets++;
+    databaseIsDamaged = false;
     notifyListeners();
   }
 }
