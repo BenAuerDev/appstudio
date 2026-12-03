@@ -1,8 +1,9 @@
 # Embedded Postgres: a zero-filled `postgresql.conf` — report
 
-Status: drafted 2026-12-03, **not filed yet**. One report for Serverpod
-(GitHub, `serverpod/serverpod`), laid out as the fields of its bug report
-form. App Studio's own mitigation is described at the end.
+Status: **filed 2026-12-03 as
+[serverpod/serverpod#6081](https://github.com/serverpod/serverpod/issues/6081)**,
+with the text below, laid out as the fields of Serverpod's bug report form.
+App Studio's own mitigation is described at the end.
 
 What is established and what is inferred:
 

@@ -213,7 +213,8 @@ with those files at full length and filled with zeros. Postgres then refuses
 the configuration on every start (`syntax error … line 1, near token ""`) and
 the CLI never recreates the cluster. First seen on a Windows machine,
 2026-12-01; `specs/embedded_postgres_zeroed_conf_report.md` has the analysis
-and the report for Serverpod.
+and the report filed with Serverpod (serverpod/serverpod#6081; #5996 there is
+an earlier case).
 
 - **`findDamagedDatabases` (`runner/runner_postgres.dart`) runs after every
   failure** (`_fail`), whatever failed: a data directory is damaged when one
