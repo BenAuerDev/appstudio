@@ -371,7 +371,21 @@ namespace webview_cef {
 			result(1, nullptr);
 		}
 		else if (name.compare("create") == 0) {
-			std::string url = webview_value_get_string(values);
+			// Either the URL alone, or [url, dpi, width, height] to create
+			// the browser at its real size and scale.
+			std::string url;
+			float dpi = 1.0f;
+			int width = 1;
+			int height = 1;
+			if (webview_value_get_type(values) == Webview_Value_Type_List
+				&& webview_value_get_len(values) >= 4) {
+				url = webview_value_get_string(webview_value_get_list_value(values, 0));
+				dpi = (float)webview_value_get_double(webview_value_get_list_value(values, 1));
+				width = (int)std::round(webview_value_get_double(webview_value_get_list_value(values, 2)));
+				height = (int)std::round(webview_value_get_double(webview_value_get_list_value(values, 3)));
+			} else {
+				url = webview_value_get_string(values);
+			}
 			m_handler->createBrowser(url, [=, this](int browserId) {
 				std::shared_ptr<WebviewTexture> renderer = m_createTextureFunc();
 				{
@@ -383,7 +397,7 @@ namespace webview_cef {
 				webview_value_append(response, webview_value_new_int(renderer->textureId));
 				result(1, response);
 				webview_value_unref(response);
-			});
+			}, dpi, width, height);
 		}
 		else if (name.compare("close") == 0) {
 			int browserId = int(webview_value_get_int(values));

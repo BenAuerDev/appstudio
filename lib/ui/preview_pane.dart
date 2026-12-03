@@ -17,6 +17,7 @@ import '../preview/registration_code_toast.dart';
 import '../preview/preview_surface_sync.dart';
 import '../preview/preview_theme.dart';
 import '../process/serverpod_process.dart';
+import '../theme/app_theme.dart';
 import 'preview_header_bars.dart';
 
 /// The project the shared CEF profile last served.
@@ -252,7 +253,16 @@ class PreviewPaneState extends State<PreviewPane> {
       controller.addListener(_onWebViewReadyChanged);
       final url = widget.process.previewUrl!;
       _loadedUrl = url;
-      await controller.initialize(url.toString());
+      // Created at the size and scale it will be shown at, not left to be
+      // sized once the surface is mounted. That only happens when this method
+      // has finished — on a project switch, after the whole first load — and
+      // a browser still at its 1x1 default by then has started the app in a
+      // single pixel.
+      await controller.initialize(
+        url.toString(),
+        initialSize: _initialSurfaceSize(),
+        devicePixelRatio: _devicePixelRatio(),
+      );
       _appliedBrightness = widget.mode.previewBrightness;
       _lastReloadToken = widget.process.previewReloadToken;
       final projectPath = widget.process.session.projectPath;
@@ -291,6 +301,37 @@ class PreviewPaneState extends State<PreviewPane> {
         if (_error == null) _onProcessChanged();
       }
     }
+  }
+
+  /// The size the browser is created at: the phone's viewport, or on desktop
+  /// the room this pane has under its header.
+  Size _initialSurfaceSize() {
+    Size? available;
+    if (mounted && !widget.mode.compactWindow) {
+      final box = context.findRenderObject();
+      if (box is RenderBox && box.hasSize) {
+        available = Size(box.size.width, box.size.height - kPaneHeaderHeight);
+      }
+    }
+    return previewInitialSurfaceSize(
+      widget.mode.viewMode,
+      available: available,
+    );
+  }
+
+  /// Read without subscribing: this runs outside build, and may run from
+  /// [initState].
+  double _devicePixelRatio() {
+    final mediaQuery = mounted
+        ? context.getInheritedWidgetOfExactType<MediaQuery>()
+        : null;
+    return mediaQuery?.data.devicePixelRatio ??
+        WidgetsBinding
+            .instance
+            .platformDispatcher
+            .implicitView
+            ?.devicePixelRatio ??
+        1.0;
   }
 
   Future<void> _applyPreviewTheme(Brightness brightness) async {

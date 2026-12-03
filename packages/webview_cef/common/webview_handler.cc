@@ -157,7 +157,13 @@ bool WebviewHandler::OnConsoleMessage(CefRefPtr<CefBrowser> browser,
 void WebviewHandler::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
     CEF_REQUIRE_UI_THREAD();
     if (!browser->IsPopup()) {
-        browser_map_.emplace(browser->GetIdentifier(), browser_info());
+        browser_info info;
+        info.dpi = initial_dpi_;
+        info.width = initial_width_;
+        info.height = initial_height_;
+        // Assigned rather than emplaced, so an entry already made for this
+        // id cannot keep its defaults.
+        browser_map_[browser->GetIdentifier()] = info;
         browser_map_[browser->GetIdentifier()].browser = browser;
     }
 }
@@ -280,14 +286,23 @@ void WebviewHandler::closeBrowser(int browserId)
     }
 }
 
-void WebviewHandler::createBrowser(std::string url, std::function<void(int)> callback)
+void WebviewHandler::createBrowser(std::string url, std::function<void(int)> callback,
+                                   float dpi, int width, int height)
 {
 #ifndef OS_MAC
     if(!CefCurrentlyOn(TID_UI)) {
-		CefPostTask(TID_UI, base::BindOnce(&WebviewHandler::createBrowser, this, url, callback));
+		CefPostTask(TID_UI, base::BindOnce(&WebviewHandler::createBrowser, this, url, callback,
+                                           dpi, width, height));
 		return;
 	}
 #endif
+    // The browser has to start at its real size and scale. Left at 1x1 and
+    // scale 1, the page loads into a one-pixel viewport and waits for the host
+    // to size it — and when that first size arrives late, with the renderer
+    // already up, it used not to arrive at all (see changeSize).
+    initial_dpi_ = dpi > 0 ? dpi : 1.0f;
+    initial_width_ = width < 1 ? 1 : width;
+    initial_height_ = height < 1 ? 1 : height;
     CefBrowserSettings browser_settings ;
     // Capped at 60 by CEF; ignored entirely when external begin frame drives the
     // frames (GPU path below). Kept for the software fallback path.
@@ -369,10 +384,25 @@ void WebviewHandler::changeSize(int browserId, float a_dpi, int w, int h)
 {
     auto it = browser_map_.find(browserId);
     if (it != browser_map_.end()) {
+        const bool scale_changed = it->second.dpi != a_dpi;
         it->second.dpi = a_dpi;
         it->second.width = w;
         it->second.height = h;
-        it->second.browser->GetHost()->WasResized();
+        CefRefPtr<CefBrowserHost> host = it->second.browser->GetHost();
+        // A new device scale factor is a screen change, not a resize, and
+        // WasResized() alone does not deliver it to a page that is already
+        // rendering. Measured on CEF 149: the page takes the new scale and
+        // keeps its old size — 1x1 for a browser not sized yet, so it shows
+        // nothing — until its next navigation. CEF's off-screen view lets
+        // one resize be in flight at a time and waits to see it painted
+        // (hold_resize_ in CefRenderWidgetHostViewOSR), and this one never
+        // is. NotifyScreenInfoChanged() is CEF's call for a changed screen:
+        // it re-reads GetScreenInfo() and GetViewRect() and sends the
+        // renderer both.
+        if (scale_changed) {
+            host->NotifyScreenInfoChanged();
+        }
+        host->WasResized();
     }
 }
 
@@ -853,28 +883,26 @@ void WebviewHandler::executeJavaScript(int browserId, const std::string code, st
 
 void WebviewHandler::GetViewRect(CefRefPtr<CefBrowser> browser, CefRect &rect) {
     CEF_REQUIRE_UI_THREAD();
-    auto it = browser_map_.find(browser->GetIdentifier());
-    if(it == browser_map_.end() || !it->second.browser.get() || browser->IsPopup()) {
+    if (browser->IsPopup()) {
         return;
     }
+    // Not in the map yet means CEF is asking from inside CreateBrowserSync():
+    // answer with what the browser was created for, not with nothing.
+    auto it = browser_map_.find(browser->GetIdentifier());
+    const bool known = it != browser_map_.end() && it->second.browser.get();
+    const int width = known ? static_cast<int>(it->second.width) : initial_width_;
+    const int height = known ? static_cast<int>(it->second.height) : initial_height_;
     rect.x = rect.y = 0;
-    
-    if (it->second.width < 1) {
-        rect.width = 1;
-    } else {
-        rect.width = it->second.width;
-    }
-    
-    if (it->second.height < 1) {
-        rect.height = 1;
-    } else {
-        rect.height = it->second.height;
-    }
+    rect.width = width < 1 ? 1 : width;
+    rect.height = height < 1 ? 1 : height;
 }
 
 bool WebviewHandler::GetScreenInfo(CefRefPtr<CefBrowser> browser, CefScreenInfo& screen_info) {
-    //todo: hi dpi support
-    screen_info.device_scale_factor  = browser_map_[browser->GetIdentifier()].dpi;
+    // find(), not operator[]: that would add a default entry — scale 1, 1x1 —
+    // for a browser OnAfterCreated() has not registered yet.
+    auto it = browser_map_.find(browser->GetIdentifier());
+    screen_info.device_scale_factor =
+        it != browser_map_.end() ? it->second.dpi : initial_dpi_;
     return false;
 }
 

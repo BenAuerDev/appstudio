@@ -67,14 +67,29 @@ class WebViewController extends ValueNotifier<bool> {
       _onImeCompositionRangeChangedMessage;
 
   /// Initializes the underlying platform view.
-  Future<void> initialize(String url) async {
+  ///
+  /// [initialSize] and [devicePixelRatio] are what the browser is created at:
+  /// the size and scale the page loads into. Pass them whenever they are
+  /// known. Without them the browser starts at 1x1 and scale 1 and stays
+  /// there until the widget is mounted and reports its size — so a page that
+  /// loads first lays itself out in a single pixel.
+  Future<void> initialize(
+    String url, {
+    Size? initialSize,
+    double? devicePixelRatio,
+  }) async {
     if (_isDisposed) {
       return Future<void>.value();
     }
     _creatingCompleter = Completer<void>();
     try {
       await WebviewManager().ready;
-      List args = await _pluginChannel.invokeMethod('create', url);
+      List args = await _pluginChannel.invokeMethod(
+        'create',
+        initialSize == null || devicePixelRatio == null
+            ? url
+            : [url, devicePixelRatio, initialSize.width, initialSize.height],
+      );
       _browserId = args[0] as int;
       _textureId = args[1] as int;
       WebviewManager().onBrowserCreated(_index, _browserId);
