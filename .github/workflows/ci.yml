@@ -1,17 +1,19 @@
-# Analyze and test on macOS and Windows.
+# Analyze and test on macOS, Windows and Linux.
 #
-# macOS is the gate that the Windows port changes nothing for macOS users:
-# the whole existing suite, including the `tool` tests for the release
+# macOS is the gate that the Windows and Linux ports change nothing for macOS
+# users: the whole existing suite, including the `tool` tests for the release
 # scripts. Windows runs the same suite except the `process` tests (real child
 # processes and AF_UNIX fake runners) — see the `process` tag in
 # dart_test.yaml and the afunix.sys crash in specs/windows_port.md. They had a
 # job of their own here, allowed to fail; it hit that crash and ran out its
-# time on every run, so it reported nothing and was removed.
+# time on every run, so it reported nothing and was removed. Linux has no
+# such crash and runs the whole suite, which is the only place the tests that
+# need a real Linux host (a login shell, a session of its own) run.
 name: CI
 
 on:
   push:
-    branches: [main, 'windows/**', 'spike/**']
+    branches: [main, 'windows/**', 'linux/**', 'spike/**']
   pull_request:
   workflow_dispatch:
 
@@ -30,7 +32,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Linux is pinned to the oldest Ubuntu App Studio supports.
+        os: [macos-latest, windows-latest, ubuntu-24.04]
     steps:
       - uses: actions/checkout@v4
 
@@ -49,8 +52,8 @@ jobs:
       - name: Analyze
         run: flutter analyze
 
-      - name: Test (macOS)
-        if: runner.os == 'macOS'
+      - name: Test (macOS and Linux)
+        if: runner.os == 'macOS' || runner.os == 'Linux'
         run: flutter test
 
       # Every test that opens no AF_UNIX socket. The socket tests do not run on

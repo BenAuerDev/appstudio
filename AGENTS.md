@@ -2271,6 +2271,7 @@ tool\windows\promote_release.ps1 -Bucket <bucket> -PrivateKeyFile <pem> [-DryRun
 - **macOS:** the full suite.
 - **Windows:** everything but the socket tests.
 - **`windows installer`:** the release build and the installer.
+- **Linux (`ubuntu-24.04`):** the full suite, socket tests included.
 
 The repository is public, so the GitHub API works without a token. It allows
 60 requests an hour, so poll sparingly; the Actions page in a browser does
